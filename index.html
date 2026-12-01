@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Prank het Bureau</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:#11131f;color:#f4f5ff;font-family:"Segoe UI",system-ui,sans-serif;font-size:14px}
+  canvas{position:fixed;inset:0;display:block;touch-action:none}
+  button,input,select{font:inherit;color:inherit}
+  button{cursor:pointer;background:#2b3054;border:1px solid #454b7c;border-radius:9px;padding:8px 13px}
+  button:hover:not(:disabled){border-color:#ffd23f}
+  button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #fff}
+  button:disabled{opacity:.4;cursor:default}
+  .gold{background:#ffd23f;border-color:#ffd23f;color:#221a00;font-weight:700}
+  .panel{position:fixed;background:rgba(17,19,36,.86);border:1px solid #3b416d;border-radius:11px;padding:8px 10px;pointer-events:none}
+  #hud{left:8px;top:8px;width:230px}
+  .bar{height:11px;background:#080913;border-radius:6px;overflow:hidden;margin:2px 0 5px}.bar div{height:100%}
+  #goals{right:8px;top:8px;width:290px;line-height:1.35}
+  #goals ul{list-style:none;margin-top:4px}#goals li{margin-bottom:5px}#goals li.done{opacity:.5;text-decoration:line-through}
+  #goals li.now{color:#ffd23f}#goals small{display:block;color:#b4b9de}
+  #prompt{left:50%;bottom:20px;transform:translateX(-50%);text-align:center;max-width:94vw;white-space:nowrap}
+  #prompt:empty{display:none}
+  #log{position:fixed;left:50%;top:8px;transform:translateX(-50%);width:min(400px,40vw);display:flex;flex-direction:column;gap:5px;pointer-events:none;z-index:4}
+  .toast{background:#fff;color:#171a30;border-left:6px solid #ffd23f;border-radius:8px;padding:6px 11px;box-shadow:0 4px 14px #0008;font-size:.9rem}
+  #overlay{position:fixed;inset:0;background:rgba(8,9,20,.88);display:flex;overflow:auto;padding:12px;z-index:10}
+  #overlay[hidden]{display:none}
+  #modal{margin:auto;width:100%;max-width:660px;background:#1d2140;border:1px solid #454b7c;border-radius:15px;padding:20px;line-height:1.5}
+  #modal h1{color:#ffd23f;font-size:2rem;line-height:1.15}#modal h2{color:#ffd23f;margin-bottom:6px}
+  #modal p,#modal ul{margin:8px 0}#modal ul{padding-left:20px}
+  #modal input{width:100%;background:#0f1124;border:1px solid #454b7c;border-radius:8px;padding:8px;margin:3px 0 8px}
+  .choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:10px}
+  .choices button{text-align:left;line-height:1.35}.choices small{display:block;color:#b4b9de}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  table{width:100%;border-collapse:collapse}td{border-bottom:1px solid #3b416d;padding:3px 4px}td:last-child{text-align:right}
+  #topbtn{position:fixed;left:8px;bottom:8px;display:flex;gap:6px;z-index:3}
+  #touch{position:fixed;right:10px;bottom:12px;display:none;grid-template-columns:repeat(2,70px);gap:8px;z-index:5}
+  #touch button{height:62px;border-radius:50%;background:rgba(43,48,84,.85);touch-action:none;user-select:none;-webkit-user-select:none;font-size:.8rem;padding:2px}
+  body.touch #touch{display:grid}body.touch #topbtn{bottom:auto;top:162px}body.touch #prompt{bottom:160px;white-space:normal;width:max-content}
+  @media(max-width:700px){#hud{width:155px;font-size:.78rem;left:5px;top:5px}#goals{width:calc(100vw - 172px);font-size:.72rem;right:5px;top:5px}#goals small{display:none}#log{top:auto;bottom:230px;width:92vw}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Kantoorspel"></canvas>
+<div id="hud" class="panel" hidden></div>
+<div id="goals" class="panel" hidden></div>
+<div id="prompt" class="panel"></div>
+<div id="log" aria-live="polite"></div>
+<div id="topbtn" hidden><button id="bPause">⏸</button><button id="bMute">🔊</button></div>
+<div id="touch"><button data-k="act">✋<br>Actie</button><button data-k="duck">🦆<br>Eend</button><button data-k="dash">💨<br>Sprint</button><button data-k="atk">⚔️<br>Aanval</button></div>
+<div id="overlay"><div id="modal" role="dialog" aria-modal="true"></div></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   PERSONEN: namen, uiterlijk en uitspraken pas je hier aan
+   ===================================================================== */
+const NICO = {name:"Nicolas",shirt:"#d9482b",hair:"#3b2415"};
+const BOSS = {name:"Goele",shirt:"#7b3fb5",hair:"#7a4a22",long:true};
+const PEOPLE = [
+ {name:"Sander",shirt:"#2e86de",hair:"#8a5a2b",help:"speed",  offer:"Leen mijn sneakers! (25 s sneller)"},
+ {name:"Elien", shirt:"#10ac84",hair:"#d9a441",long:true,help:"radar",  offer:"Ik zie alles. Ik volg hem voor jou. (45 s radar)"},
+ {name:"Iris",  shirt:"#ee5a9f",hair:"#2d1b12",long:true,help:"lure",   offer:"Ik roep hem even bij mijn bureau!"},
+ {name:"Serge", shirt:"#576574",hair:"#555",help:"heal",   offer:"Koekje? Je energie is weer vol."},
+ {name:"Jan",   shirt:"#c8a415",hair:"#a0744b",help:"shield", offer:"Neem deze ringmap als schild."},
+ {name:"Tessa", shirt:"#00a8b5",hair:"#b4472a",long:true,help:"camo",   offer:"Kruip onder mijn kartonnen doos. (12 s onzichtbaar)"},
+ {name:"Mark",  shirt:"#6c5ce7",hair:"#222",help:"ducks",  offer:"Ik heb nog piepeenden. (+2)"},
+ {name:"Saar",  shirt:"#e17055",hair:"#f0c36d",long:true,help:"stun",   offer:"Ik doe een herstart van het netwerk. Monsters bevriezen."},
+ {name:"Caroline",shirt:"#4b7f52",hair:"#5a3420",long:true,help:"meeting",offer:"Ik hou Goele bezig in de meetingroom. (30 s)"}
+];
+const NICO_IDLE=["Ik zeg het gewoon zoals het is.","Mijn snor heeft ook een mening.","Wie heeft er mij iets gevraagd? Niemand? Ik antwoord toch.","Dat dashboard? Had ik in vijf minuten.","Ik praat niet veel. Ik praat constant.","Koffie. Nu. Voor de wetenschap.","Kijk die snor. Pure data governance.","Ik heb gelijk, ik moet het alleen nog bewijzen.","Kort samengevat... pak een stoel."];
+const NICO_CAUGHT=["HA! Dacht je dat mijn snor niets voelde?","Betrapt! Ik heb ogen in mijn snor.","Leuk geprobeerd. Echt. Nee, niet echt.","Zeg, moet ik je helpen of lukt falen vanzelf?","Ik zag je al aankomen vóór je zelf wist dat je kwam.","Dat gaat in mijn weekrapport. In HOOFDLETTERS."];
+const BOSS_IDLE=["Alles goed hier?","Wie neemt dat ticket op?","Vergeet de stand-up niet!","Ziet er goed uit, team.","Nog even de planning bekijken..."];
+const BOSS_CAUGHT=["Ahum. Is dat een agendapunt?","Daar praten we straks even over.","Ik heb niets gezien... grapje, alles."];
+const CHAT=["Nog een koffie?","Mijn query draait al sinds gisteren.","Heb je de snor al gezien vandaag?","Vernieuwen... en wachten.","Wie heeft de laatste koek genomen?","Het is een datakwaliteitsding.","Succes met je missie 🤫","Ik weet van niets."];
+
+/* ---------- Pranks: item halen bij 'from', uitvoeren bij 'to' ---------- */
+const PRANKS=[
+ {n:"Zout in de suikerpot",   item:"🧂 Zout",        from:"cabinet",to:"coffee", t:2.5,react:"PFFRT! Wie heeft mijn espresso gepekeld?!"},
+ {n:"Stiekem decaf",          item:"🫘 Decafbonen",  from:"cabinet",to:"coffee", t:3,  react:"Ik voel... niets. DIT IS DECAF! Dit is oorlog!"},
+ {n:"Post-it-lawine",         item:"🟨 Post-its",    from:"supply", to:"desk",   t:4,  react:"312 post-its?! En allemaal 'mooie snor'. Oké, dat klopt wel."},
+ {n:"Tape onder de muis",     item:"📎 Plakband",    from:"supply", to:"desk",   t:2.5,react:"Mijn muis is dood! Bel IT! Bel de pers!"},
+ {n:"Eend in de lade",        item:"🦆 Badeend",     from:"meeting",to:"desk",   t:2.5,react:"KWAAK?! Eindelijk iemand die mij tegenspreekt."},
+ {n:"Het ruftkussen",         item:"🎈 Ruftkussen",  from:"parcel", to:"chair",  t:2.5,react:"Dat was de stoel! DE STOEL! Niet lachen!"},
+ {n:"Taartdiagram-wallpaper", item:"💾 USB-stick",   from:"printer",to:"desk",   t:3.5,react:"47 taartdiagrammen op mijn scherm. Mijn ogen! Mijn principes!"},
+ {n:"Snor op het whiteboard", item:"🖊️ Stift",       from:"supply", to:"board",  t:3,  react:"Wie tekende dat? De snor is veel te klein! Amateurs."},
+ {n:"Mok in de koelkast",     item:"☕ Zijn mok",     from:"desk",   to:"fridge", t:2,  react:"Waarom staat mijn mok te chillen tussen de yoghurt?!"},
+ {n:"Snorkam op wc-reis",     item:"🪮 Snorkam",     from:"desk",   to:"toilet", t:2,  react:"MIJN SNORKAM! Op het toilet?! Sommige grenzen zijn heilig!"},
+ {n:"500 kopies van de snor", item:"🖼️ Snorfoto",    from:"parcel", to:"printer",t:3.5,react:"Het regent snorren. Eerlijk? Prachtig. Maar WIE?"},
+ {n:"Confetti in de paraplu", item:"🎊 Confetti",    from:"parcel", to:"desk",   t:3,  react:"Confetti?! Zit tot in mijn snor! Daar blijft dat WEKEN."}
+];
+const PLACE={cabinet:"de keukenkast",coffee:"het koffieapparaat",supply:"de voorraadkast",desk:"Nicolas' bureau",chair:"Nicolas' stoel",meeting:"de meetingtafel",parcel:"de pakjeshoek bij de liften",printer:"de printer",board:"het whiteboard",fridge:"de koelkast",toilet:"het toilet"};
+const DAYS=["Maandag","Dinsdag","Woensdag","Donderdag","Vrijdag"];
+const MODS=[{n:"Gewone werkdag",d:"Niets speciaals. Denk je."},{n:"Stroompanne",d:"Het is donker: iedereen ziet minder ver.",vision:.7,dark:true},{n:"Audit",d:"Goele wandelt sneller en kijkt scherper.",boss:1.4},{n:"Dubbele espresso",d:"Nicolas loopt veel sneller.",nico:1.3},{n:"Monsterbacklog",d:"Meer monsters, meer buit.",foes:1.5},{n:"Casual Friday-gevoel",d:"Verdenking stijgt trager.",sus:.7}];
+const FOES={
+ zombie:{n:"Excel-zombie",icon:"🧟",hp:40,sp:55,dmg:10,xp:12,r:13},
+ gremlin:{n:"Ticket-gremlin",icon:"👺",hp:24,sp:105,dmg:7,xp:10,r:10},
+ mimic:{n:"Printer-mimic",icon:"🖨️",hp:55,sp:28,dmg:9,xp:16,r:14,shoot:3},
+ ghost:{n:"Meeting-spook",icon:"👻",hp:35,sp:48,dmg:9,xp:15,r:13,ghost:true},
+ demon:{n:"Tableau-demon",icon:"😈",hp:75,sp:60,dmg:12,xp:24,r:14,shoot:2.6},
+ boss:{n:"Kopieermachine 3000",icon:"📠",hp:550,sp:45,dmg:13,xp:200,r:30,shoot:1.8,boss:true}
+};
+const PERKS=[
+ ["💪 Stevige nietjes","+25% schade",p=>p.dmg*=1.25],["⚡ Vlugge vingers","+22% aanvalssnelheid",p=>p.rate*=1.22],
+ ["❤️ Vitamine B","+30 max. energie en genezen",p=>{p.max+=30;p.hp=p.max}],["👟 Loopschoenen","+12% snelheid",p=>p.speed*=1.12],
+ ["🥷 Onschuldige blik","verdenking stijgt 20% trager",p=>p.stealth*=.8],["🛠️ Handige Harry","pranks 25% sneller",p=>p.craft*=.75],
+ ["🔱 Dubbel elastiek","+1 projectiel",p=>p.multi++],["🏹 Doorboren","projectielen raken 1 extra monster",p=>p.pierce++],
+ ["🧛 Koffie-infuus","+3 energie per verslagen monster",p=>p.leech+=3],["🦆 Eendenkweker","+3 piepeenden",p=>p.ducks+=3]
+];
+const GEAR={weapon:{icon:"📏",names:["Plastic liniaal","Opgerolde printout","Nietmachine","Laserpointer","Excalibur-perforator"],stat:"schade"},
+ shoes:{icon:"👞",names:["Sloffen","Sneakers","Kantoor-crocs","Rolschaatsen","Hermes-sokken"],stat:"snelheid"},
+ badge:{icon:"🪪",names:["Bezoekersbadge","Teambadge","Gouden lanyard","VIP-pas","Sleutel van de directie"],stat:"energie"}};
+const RARITY=[["Gewoon","#cfd3e8"],["Zeldzaam","#59b8ff"],["Episch","#c77dff"],["Legendarisch","#ffb020"]];
+
+/* =====================================================================
+   BASIS
+   ===================================================================== */
+const $=id=>document.getElementById(id), cv=$("c"), ctx=cv.getContext("2d");
+const T=32, W=48, H=32, TAU=Math.PI*2;
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function rng(seed){ return ()=>{ seed=seed+0x6D2B79F5|0; let t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+const hash=s=>[...s].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619),2166136261);
+let R=Math.random, mixed=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(R()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+let scale=1, vw=0, vh=0, G=null, M=null, state="menu", muted=false, audio, last=0;
+const keys={}, input={act:false,atk:false,joy:null,mouse:null};
+
+/* =====================================================================
+   KANTOORGENERATOR
+   ===================================================================== */
+function makeOffice(){
+  const solid=Array.from({length:H},()=>Array(W).fill(0)), opaque=Array.from({length:H},()=>Array(W).fill(0));
+  const objs=[], rooms=[], spots={}, seats=[];
+  const fx=R()<.5, fy=R()<.5;
+  const mx=(x,w=1)=>fx?W-x-w:x, my=(y,h=1)=>fy?H-y-h:y;
+  function add(type,x,y,w=1,h=1,o={}){
+    const ob={type,x:mx(x,w),y:my(y,h),w,h,...o}; objs.push(ob);
+    if(o.walk!==true) for(let i=0;i<w;i++) for(let j=0;j<h;j++){ solid[ob.y+j][ob.x+i]=1; if(o.block) opaque[ob.y+j][ob.x+i]=1; }
+    return ob;
+  }
+  const wall=(x,y,w=1,h=1)=>add("wall",x,y,w,h,{block:true});
+  const room=(name,x,y,w,h,color)=>rooms.push({name,x:mx(x,w),y:my(y,h),w,h,color});
+  const spot=(id,o)=>{ spots[id]={x:(o.x+o.w/2)*T,y:(o.y+o.h/2)*T,obj:o}; };
+  wall(0,0,W,1); wall(0,H-1,W,1); wall(0,1,1,H-2); wall(W-1,1,1,H-2);
+
+  // liftenhal met vier liften
+  room("Liftenhal",1,1,14,5,"#c9c4bb");
+  const lifts=[2,5,8,11].map((x,i)=>add("lift",x,1,2,1,{n:i+1}));
+  spot("parcel",add("parcel",1,4,2,1)); add("plant",14,1,1,1,{block:true});
+  // toiletten met twee hokjes
+  room("Toiletten",36,1,11,6,"#a9d3df");
+  wall(35,1,1,7); wall(36,7,3,1); wall(41,7,6,1);
+  wall(42,1,1,3); wall(45,3,2,1); wall(43,3,1,1);
+  spot("toilet",add("wc",43,1)); add("wc",46,1); add("sink",36,1,1,1); add("sink",37,1,1,1);
+  // hoek met printer en voorraad
+  room("Printhoek",17,1,16,4,"#b9bfd6");
+  spot("printer",add("printer",20,1,2,1)); spot("supply",add("supply",25,1,3,1)); spot("board",add("board",30,1,3,1));
+  // keuken met koffieapparaat ernaast
+  room("Keuken",1,24,11,7,"#e6d3ae");
+  wall(1,23,4,1); wall(8,23,4,1); wall(12,23,1,5);
+  spot("fridge",add("fridge",1,30)); add("counter",2,30,2,1); spot("cabinet",add("cabinet",4,30,2,1)); add("kitchensink",6,30,2,1); add("counter",8,30,2,1); add("micro",10,30);
+  add("bartable",4,26,3,2);
+  room("Koffiehoek",13,27,4,4,"#cfa77c");
+  spot("coffee",add("coffee",13,30,2,1)); add("plant",16,30,1,1,{block:true});
+  // meetingroom
+  room("Meetingroom",35,24,12,7,"#a7b7a2");
+  wall(35,23,4,1); wall(42,23,5,1); wall(34,23,1,8);
+  spot("meeting",add("mtable",38,26,6,2));
+  for(let x=38;x<44;x+=1){ add("chair",x,25,1,1,{walk:true}); add("chair",x,28,1,1,{walk:true}); }
+  add("screen",39,30,4,1);
+  // lounge
+  room("Lounge",20,25,12,6,"#b79fc4");
+  add("sofa",22,29,4,1); add("sofa",28,29,3,1); add("lowtable",23,27,2,1);
+  // eilanden van vier bureaus
+  const slots=[]; for(const y of [9,17]) for(const x of [3,10,17,24,31,39]) slots.push([x,y]);
+  const used=mixed(slots).slice(0,7+Math.floor(R()*3));
+  for(const [sx,sy] of slots){
+    if(!used.some(u=>u[0]===sx&&u[1]===sy)){ if(R()<.5){ add("plant",sx+1,sy+1,1,1,{block:true}); add("plant",sx+2,sy+2,1,1,{block:true}); } else add("cupboard",sx,sy+1,4,1,{block:true}); continue; }
+    const x=sx+Math.floor(R()*3)-1, y=sy+Math.floor(R()*3)-1;
+    for(let i=0;i<4;i++){
+      const dx=x+(i%2)*2, dy=y+1+Math.floor(i/2), cx=x+1+(i%2), cy=i<2?y:y+3;
+      const desk=add("desk",dx,dy,2,1,{top:(i<2)!==fy});
+      const chair=add("chair",cx,cy,1,1,{walk:true});
+      seats.push({desk,chair});
+    }
+  }
+  for(let i=0;i<5;i++){ const x=15+Math.floor(R()*18), y=21+Math.floor(R()*2); if(!objs.some(o=>mx(x)>=o.x-1&&mx(x)<=o.x+o.w&&my(y)>=o.y-1&&my(y)<=o.y+o.h)) add("plant",x,y,1,1,{block:true}); }
+  const free=(x,y)=>x>=0&&y>=0&&x<W&&y<H&&!solid[y][x];
+  return {solid,opaque,objs,rooms,spots,seats:mixed(seats),lifts,free,fx,fy};
+}
+
+/* ---------- Paden en zicht ---------- */
+function findPath(a,tx,ty){
+  const sx=Math.floor(a.x/T), sy=Math.floor(a.y/T);
+  // dichtstbijzijnde vrije tegel bij het doel
+  let gx=Math.floor(tx/T), gy=Math.floor(ty/T);
+  if(!M.free(gx,gy)){
+    let best=null,bd=1e9;
+    for(let r=1;r<=3&&!best;r++) for(let dx=-r;dx<=r;dx++) for(let dy=-r;dy<=r;dy++) if(M.free(gx+dx,gy+dy)){ const d=Math.hypot((gx+dx+.5)*T-tx,(gy+dy+.5)*T-ty)+.001*Math.hypot(gx+dx-sx,gy+dy-sy); if(d<bd){bd=d;best=[gx+dx,gy+dy];} }
+    if(!best) return [];
+    [gx,gy]=best;
+  }
+  const prev=new Int16Array(W*H).fill(-1), s=sy*W+sx, g=gy*W+gx, q=[s]; prev[s]=s;
+  for(let i=0;i<q.length&&prev[g]<0;i++){
+    const c=q[i], x=c%W, y=c/W|0;
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){ const n=(y+dy)*W+x+dx; if(M.free(x+dx,y+dy)&&prev[n]<0){prev[n]=c;q.push(n);} }
+  }
+  if(prev[g]<0) return [];
+  const path=[]; for(let c=g;c!==s;c=prev[c]) path.push({x:(c%W+.5)*T,y:((c/W|0)+.5)*T});
+  return path.reverse();
+}
+function los(a,b){
+  const d=dist(a,b), n=Math.ceil(d/10);
+  for(let i=1;i<n;i++){ const x=a.x+(b.x-a.x)*i/n, y=a.y+(b.y-a.y)*i/n; if(M.opaque[Math.floor(y/T)]?.[Math.floor(x/T)]) return false; }
+  return true;
+}
+function blocked(x,y,r){ for(const [dx,dy] of [[-r,-r],[r,-r],[-r,r],[r,r]]) if(!M.free(Math.floor((x+dx)/T),Math.floor((y+dy)/T))) return true; return false; }
+function slide(e,dx,dy,r=10){ if(!blocked(e.x+dx,e.y,r)) e.x+=dx; if(!blocked(e.x,e.y+dy,r)) e.y+=dy; }
+function randomFree(far,min=0){
+  for(let i=0;i<300;i++){ const x=1+Math.floor(Math.random()*(W-2)), y=1+Math.floor(Math.random()*(H-2)); const p={x:(x+.5)*T,y:(y+.5)*T};
+    if(M.free(x,y)&&(!far||dist(p,far)>min)) return p; }
+  return {x:24.5*T,y:15.5*T};
+}
+
+/* =====================================================================
+   SPELVERLOOP
+   ===================================================================== */
+function newRun(name,code){
+  G={name,code,day:0,score:0,coins:0,pranksTotal:0,kills:0,
+    p:{max:100,hp:100,dmg:1,rate:1,speed:1,stealth:1,craft:1,multi:1,pierce:0,leech:0,ducks:3,alibi:3,lvl:1,xp:0,gear:{}}};
+  startDay();
+}
+function startDay(){
+  const week=Math.floor(G.day/5);
+  R=rng(hash(G.code+"#"+G.day));
+  M=makeOffice();
+  const mod=G.day===0?MODS[0]:MODS[Math.floor(R()*MODS.length)];
+  const count=Math.min(3+Math.floor((G.day+1)/2),6);
+  // maximaal één prank per voorwerpbron 'bureau', zodat de dag gevarieerd blijft
+  const pool=mixed(PRANKS), list=[];
+  for(const pr of pool){ if(list.length>=count) break; if(pr.from==="desk"&&list.some(l=>l.from==="desk")) continue; list.push({...pr,done:false,found:false}); }
+  const lift=M.lifts[Math.floor(R()*4)];
+  const start={x:(lift.x+1)*T,y:(lift.y+(M.fy?-.5:1.5))*T};
+  Object.assign(G,{mod,week,pranks:list,carry:null,channel:0,time:0,sus:0,foes:[],shots:[],drops:[],fx:[],ducks:[],grace:3,spawnT:14,buff:{speed:0,radar:0,camo:0,stun:0,shield:0},exit:false,bossAlive:false,start,daySus:false});
+  Object.assign(G.p,{x:start.x,y:start.y,face:0,cool:0,dashT:0,dashCd:0,inv:2,moving:false});
+  const seats=[...M.seats];
+  const person=(info,extra={})=>{
+    const seat=seats.pop(); const home={x:(seat.chair.x+.5)*T,y:(seat.chair.y+.5)*T};
+    return {...info,...extra,seat,home,x:home.x,y:home.y,face:Math.atan2((seat.desk.y+.5)*T-home.y,(seat.desk.x+1)*T-home.x),path:[],wait:2+Math.random()*8,say:"",sayT:0,used:false,goal:"home"};
+  };
+  // Nicolas krijgt de stoel die het verst van de start ligt
+  seats.sort((a,b)=>Math.hypot(a.chair.x*T-start.x,a.chair.y*T-start.y)-Math.hypot(b.chair.x*T-start.x,b.chair.y*T-start.y));
+  G.nico=person(NICO,{nico:true,wait:5});
+  seats.splice(0,seats.length,...mixed(seats));
+  G.boss=person(BOSS,{boss:true,wait:1});
+  G.npcs=PEOPLE.map(i=>person(i));
+  M.nicoDesk=G.nico.seat.desk;
+  M.spots.desk={x:(G.nico.seat.desk.x+1)*T,y:(G.nico.seat.desk.y+.5)*T,obj:G.nico.seat.desk};
+  M.spots.chair={...G.nico.home};
+  const n=Math.round((3+G.day*1.5)*(mod.foes||1));
+  for(let i=0;i<Math.min(n,14);i++) spawnFoe();
+  if(G.day%5===4){ spawnFoe("boss"); G.bossAlive=true; }
+  state="intro"; hud(); renderGoals();
+  modal(`<h2>${DAYS[G.day%5]}${week?` · week ${week+1}`:""}: ${mod.n}</h2><p>${mod.d}</p>
+    <p><b>Vandaag op de planning:</b></p><ul>${list.map(p=>`<li>${p.n}</li>`).join("")}</ul>
+    ${G.bossAlive?"<p>⚠️ <b>De Kopieermachine 3000 is ontwaakt!</b> Versla ze voor je naar huis mag.</p>":""}
+    <p>Voer alle pranks uit en ontsnap daarna via een lift.</p><div class="row"><button class="gold" id="go">Aan het werk 😈</button></div>`);
+  $("go").onclick=()=>{ closeModal(); toast("Haal het eerste voorwerp: volg de gele pijl."); };
+}
+function spawnFoe(type){
+  const d=G.day;
+  if(!type){ const pool=["zombie","zombie","gremlin"]; if(d>=1)pool.push("mimic","gremlin"); if(d>=2)pool.push("ghost"); if(d>=3)pool.push("demon","demon"); type=pick(pool); }
+  const f=FOES[type], p=randomFree(G.p.x?G.p:G.start,type==="boss"?600:330), mult=1+d*.17+Math.floor(d/5)*.35;
+  G.foes.push({...p,type,f,hp:f.hp*mult,max:f.hp*mult,dmg:f.dmg*(1+d*.07),cool:1+Math.random()*2,hit:0,path:[],repath:0,wx:0,wy:0,wt:0});
+}
+
+/* ---------- Doelen ---------- */
+const current=()=>G.carry?G.carry:G.pranks.find(p=>!p.done);
+function target(){
+  if(G.carry) return {...M.spots[G.carry.to],kind:"do",pr:G.carry};
+  const open=G.pranks.filter(p=>!p.done);
+  if(!open.length){ const l=M.lifts.map(o=>({x:(o.x+1)*T,y:(o.y+.5)*T})).sort((a,b)=>dist(a,G.p)-dist(b,G.p))[0]; return {...l,kind:"exit"}; }
+  return null;
+}
+function reach(p,s){
+  const o=s.obj; if(!o) return dist(p,s)<T*1.75;
+  return Math.hypot(p.x-clamp(p.x,o.x*T,(o.x+o.w)*T),p.y-clamp(p.y,o.y*T,(o.y+o.h)*T))<T*1.15;
+}
+function nearbyAction(){
+  const p=G.p, near=s=>reach(p,s);
+  if(G.carry){ if(near(M.spots[G.carry.to])) return {kind:"do",pr:G.carry,time:G.carry.t*p.craft,label:`Prank uitvoeren: ${G.carry.n}`}; }
+  else{
+    const here=G.pranks.filter(x=>!x.done&&near(M.spots[x.from])).sort((a,b)=>dist(p,M.spots[a.from])-dist(p,M.spots[b.from]))[0];
+    if(here) return {kind:"take",pr:here,time:.7*p.craft,label:`${here.item} pakken (${here.n})`};
+  }
+  const ex=target(); if(ex&&ex.kind==="exit"&&dist(p,ex)<T*1.9){ if(G.bossAlive) return {kind:"locked",label:"Eerst de Kopieermachine 3000 verslaan!"}; return {kind:"exit",time:.6,label:"Naar huis met de lift"}; }
+  const who=[...G.npcs,G.boss].filter(n=>dist(p,n)<T*1.5).sort((a,b)=>dist(p,a)-dist(p,b))[0];
+  if(who) return {kind:"talk",who,time:0,label:who.boss?"Praten met Goele":who.used?`Praten met ${who.name}`:`${who.name}: hulp vragen`};
+  return null;
+}
+function complete(a){
+  if(a.kind==="take"){ G.carry=a.pr; beep(660,.1); toast(`${a.pr.item} op zak! Breng het naar ${PLACE[a.pr.to]}.`); }
+  else if(a.kind==="do"){
+    const pr=a.pr; pr.done=true; G.carry=null; G.pranksTotal++;
+    const pts=300+(G.sus<.05?100:0); G.score+=pts; G.coins+=12; gainXp(30);
+    burst(G.p.x,G.p.y,"#ffd23f",26); float(G.p.x,G.p.y-30,`PRANK! +${pts}`,"#ffd23f"); beep(520,.1); setTimeout(()=>beep(780,.2),110);
+    // Nicolas gaat na een paar tellen kijken
+    G.nico.visit=G.nico.visit||[]; G.nico.visit.push(pr); G.nico.wait=Math.min(G.nico.wait,3.5);
+    if(G.pranks.every(x=>x.done)) toast("🛗 Alles gelukt! Ga nu naar een lift (maar geniet gerust eerst van zijn reactie).");
+    else toast("😏 Gelukt! Maak dat je wegkomt...");
+  }else if(a.kind==="exit") endDay();
+  renderGoals();
+}
+function talk(n){
+  if(n.boss){ G.sus=Math.max(0,G.sus-.4); say(n,"Fijn dat je even bijpraat!",3); return; }
+  if(n.used){ say(n,pick(CHAT),3); return; }
+  n.used=true; say(n,n.offer,4); toast(`${n.name}: "${n.offer}"`); beep(880,.12);
+  const p=G.p, b=G.buff;
+  if(n.help==="speed") b.speed=25;
+  if(n.help==="radar") b.radar=45;
+  if(n.help==="camo") b.camo=12;
+  if(n.help==="stun") b.stun=8;
+  if(n.help==="shield") b.shield=60;
+  if(n.help==="heal") p.hp=p.max;
+  if(n.help==="ducks") p.ducks+=2;
+  if(n.help==="lure"){ goTo(G.nico,n.x,n.y,"lure"); say(G.nico,"Iris roept? Ik kom, en ik neem mijn mening mee!",4); }
+  if(n.help==="meeting"){ goTo(G.boss,M.spots.meeting.x,M.spots.meeting.y,"meeting"); say(G.boss,"Een meeting? Altijd!",3); }
+}
+
+/* ---------- Personen ---------- */
+function say(n,t,s=3){ n.say=t; n.sayT=s; }
+function goTo(n,x,y,goal){ if(goal!=="visit"&&n.visiting){ n.visit.unshift(n.visiting); n.visiting=null; } n.path=findPath(n,x,y); n.goal=goal; n.wait=0; }
+function walk(n,speed,dt){
+  const t=n.path[0]; if(!t) return false;
+  const d=dist(n,t), step=speed*dt; n.face=Math.atan2(t.y-n.y,t.x-n.x);
+  if(d<=step){ n.x=t.x; n.y=t.y; n.path.shift(); }
+  else{ n.x+=(t.x-n.x)/d*step; n.y+=(t.y-n.y)/d*step; }
+  return true;
+}
+function arrive(n){
+  if(n.nico){
+    const pr=n.visiting;
+    if(pr&&n.goal==="visit"){
+      const s=M.spots[pr.to]; n.face=Math.atan2(s.y-n.y,s.x-n.x);
+      n.visiting=null; pr.found=true; say(n,pr.react,5.5); n.wait=5; n.rage=4; G.score+=150; G.shake=.5;
+      float(n.x,n.y-40,"Reactie! +150","#ff9f6b"); burst(n.x,n.y,"#ff7a45",20); beep(180,.4); renderGoals(); return;
+    }
+    n.wait=n.goal==="home"?7+Math.random()*7:n.goal==="duck"?3:3+Math.random()*3;
+    if(n.goal==="home") n.face=Math.atan2((n.seat.desk.y+.5)*T-n.y,(n.seat.desk.x+1)*T-n.x);
+    else if(M.spots[n.goal]) n.face=Math.atan2(M.spots[n.goal].y-n.y,M.spots[n.goal].x-n.x);
+    if(n.goal==="duck") say(n,"Een eend?! Wie voert hier eenden?",2.5);
+  }else if(n.boss) n.wait=n.goal==="meeting"?30:2+Math.random()*3;
+  else{ n.wait=n.goal==="home"?15+Math.random()*30:3+Math.random()*5; }
+}
+function nextGoal(n){
+  if(n.nico){
+    if(n.visit?.length){ const pr=n.visit.shift(); n.visiting=pr; const s=M.spots[pr.to]; return goTo(n,s.x,s.y,"visit"); }
+    if(n.goal!=="home") return goTo(n,n.home.x,n.home.y,"home");
+    const id=pick(["coffee","coffee","toilet","printer","board","fridge","meeting","supply","wander"]);
+    if(id==="wander"){ const o=pick(G.npcs); say(n,`Hé ${o.name}, heb je even? Nee? Toch.`,3); return goTo(n,o.x,o.y,"wander"); }
+    return goTo(n,M.spots[id].x,M.spots[id].y,id);
+  }
+  if(n.boss){ const p=Math.random()<.4?pick([G.nico,...G.npcs]):randomFree(); return goTo(n,p.x,p.y,"patrol"); }
+  if(n.goal!=="home") return goTo(n,n.home.x,n.home.y,"home");
+  const s=M.spots[pick(["coffee","printer","toilet","fridge","supply","meeting"])];
+  goTo(n,s.x+Math.random()*20-10,s.y,"errand");
+}
+function sees(n){
+  if(G.buff.camo>0||G.grace>0) return false;
+  const p=G.p, range=T*(n.boss?5.2:6.2)*(G.mod.vision||1)*(n.boss&&G.mod.boss?1.2:1), d=dist(n,p);
+  if(d>range) return false;
+  let a=Math.atan2(p.y-n.y,p.x-n.x)-n.face; a=Math.atan2(Math.sin(a),Math.cos(a));
+  return (Math.abs(a)<.95||d<T*1.1)&&los(n,p);
+}
+function caught(by){
+  G.sus=0; G.channel=0; G.p.alibi--; G.grace=4; G.daySus=true; G.shake=.4; beep(110,.5);
+  say(by,pick(by.nico?NICO_CAUGHT:BOSS_CAUGHT),4.5); if(by.nico) by.rage=3;
+  toast(`🚨 ${by.name} betrapt je! ${G.carry?G.carry.item+" afgepakt. ":""}Nog ${G.p.alibi} alibi${G.p.alibi===1?"":"'s"}.`);
+  G.carry=null; renderGoals();
+  if(G.p.alibi<=0) gameOver("Je alibi's zijn op. Goele heeft een 'gesprekje' ingepland.");
+}
+
+/* ---------- Gevecht en buit ---------- */
+function attack(){
+  const p=G.p; if(p.cool>0) return;
+  const alive=G.foes.filter(f=>f.hp>0).sort((a,b)=>dist(p,a)-dist(p,b));
+  let ang=p.face;
+  if(input.mouse) ang=Math.atan2(input.mouse.y/scale+G.cam.y-p.y,input.mouse.x/scale+G.cam.x-p.x);
+  else{ const f=alive.find(f=>dist(p,f)<T*8&&los(p,f)); if(f) ang=Math.atan2(f.y-p.y,f.x-p.x); }
+  p.face=ang; const dmg=14*p.dmg*(1+gearBonus("weapon"));
+  const melee=alive.filter(f=>dist(p,f)<T*1.5+f.f.r&&los(p,f));
+  if(melee.length){
+    p.cool=.42/p.rate; G.fx.push({k:"swing",a:ang,life:.15,max:.15});
+    melee.forEach(f=>{ hurt(f,dmg*1.6); const a=Math.atan2(f.y-p.y,f.x-p.x); if(!f.f.boss) f.f.ghost?(f.x+=Math.cos(a)*20,f.y+=Math.sin(a)*20):slide(f,Math.cos(a)*22,Math.sin(a)*22,9); });
+    beep(240,.07);
+  }else{
+    p.cool=.36/p.rate;
+    for(let i=0;i<p.multi;i++){ const a=ang+(i-(p.multi-1)/2)*.17; G.shots.push({x:p.x,y:p.y,vx:Math.cos(a)*430,vy:Math.sin(a)*430,dmg,life:.75,mine:true,pierce:p.pierce,hit:new Set()}); }
+    beep(480,.04);
+  }
+}
+function hurt(f,d){
+  if(f.hp<=0) return;
+  f.hp-=d; f.hit=.12; float(f.x,f.y-18,Math.round(d),"#fff");
+  if(f.hp>0) return;
+  G.kills++; G.score+=f.f.xp*3; burst(f.x,f.y,"#b6ff8a",16); gainXp(f.f.xp); G.p.hp=Math.min(G.p.max,G.p.hp+G.p.leech);
+  const coins=1+Math.floor(Math.random()*3)+(f.f.boss?40:0); for(let i=0;i<Math.min(coins,12);i++) G.drops.push({x:f.x+Math.random()*24-12,y:f.y+Math.random()*24-12,k:"coin",v:Math.ceil(coins/12)});
+  if(Math.random()<.14) G.drops.push({x:f.x,y:f.y,k:"coffee"});
+  if(f.f.boss||Math.random()<.1) G.drops.push({x:f.x+6,y:f.y,k:"gear",g:rollGear(f.f.boss)});
+  if(f.f.boss){ G.bossAlive=false; G.score+=1000; toast("📠 De Kopieermachine 3000 is vastgelopen. Voorgoed!"); renderGoals(); }
+}
+function damagePlayer(d){
+  const p=G.p; if(p.inv>0||p.dashT>0) return;
+  if(G.buff.shield>0){ const a=Math.min(G.buff.shield,d); G.buff.shield-=a; d-=a; }
+  p.hp-=d; p.inv=.7; G.channel=Math.max(0,G.channel-.08); G.shake=.2; if(d>0) float(p.x,p.y-22,"-"+Math.round(d),"#ff6b81"); beep(140,.1);
+  if(p.hp<=0){ p.hp=0; gameOver("Je energie is op. De kantoormonsters hebben gewonnen."); }
+}
+function gainXp(x){ const p=G.p; p.xp+=x; }
+const xpNeed=l=>50+l*35;
+function levelUp(){
+  const p=G.p; p.xp-=xpNeed(p.lvl); p.lvl++; state="level"; beep(990,.3);
+  const three=[...PERKS].sort(()=>Math.random()-.5).slice(0,3);
+  modal(`<h2>⬆️ Level ${p.lvl}!</h2><p>Kies een talent:</p><div class="choices">${three.map((k,i)=>`<button data-i="${i}"><b>${k[0]}</b><small>${k[1]}</small></button>`).join("")}</div>`,false);
+  $("modal").querySelectorAll("button").forEach(b=>b.onclick=()=>{ three[b.dataset.i][2](p); closeModal(); hud(); });
+}
+function rollGear(boss){
+  const slot=pick(Object.keys(GEAR)); let r=boss?3:Math.random(); if(!boss) r=r>.97?3:r>.85?2:r>.55?1:0;
+  const power=Math.round((8+r*10+Math.random()*6+G.day*1.5));
+  return {slot,r,power,name:GEAR[slot].names[Math.min(4,r+(Math.random()<.5?0:1))]};
+}
+const gearBonus=slot=>{ const g=G.p.gear[slot]; return g?g.power/100*(slot==="shoes"?.5:1):0; };
+function equip(g){
+  const p=G.p, old=p.gear[g.slot];
+  if(old&&old.power>=g.power){ G.coins+=5; toast(`${g.name} verkocht voor 5 munten (je huidige is beter).`); return; }
+  if(g.slot==="badge"){ const add=g.power-(old?old.power:0); p.max+=add; p.hp+=add; }
+  p.gear[g.slot]=g; toast(`${GEAR[g.slot].icon} ${RARITY[g.r][0]}: ${g.name} (+${g.power}${g.slot==="badge"?"":"%"} ${GEAR[g.slot].stat}${g.slot==="shoes"?" ÷2":""})`); beep(840,.2);
+}
+function throwDuck(){
+  const p=G.p; if(p.ducks<=0) return toast("Geen piepeenden meer. Vraag Mark!");
+  p.ducks--; let x=p.x,y=p.y;
+  for(let i=0;i<26;i++){ const nx=x+Math.cos(p.face)*8, ny=y+Math.sin(p.face)*8; if(!M.free(Math.floor(nx/T),Math.floor(ny/T))) break; x=nx;y=ny; }
+  G.ducks.push({x,y,life:7}); beep(1200,.15);
+  if(dist(G.nico,{x,y})<T*16){ goTo(G.nico,x,y,"duck"); say(G.nico,"Hoorde ik daar gepiep?",2.5); }
+  else toast("Nicolas is te ver om de eend te horen.");
+}
+function dash(){ const p=G.p; if(p.dashCd<=0){ p.dashT=.17; p.dashCd=1.8; beep(320,.08); } }
+
+/* =====================================================================
+   UPDATE
+   ===================================================================== */
+function update(dt){
+  const p=G.p, b=G.buff; G.time+=dt; G.grace-=dt;
+  for(const k in b) if(k!=="shield") b[k]=Math.max(0,b[k]-dt);
+  p.cool-=dt; p.inv-=dt; p.dashCd-=dt;
+  // beweging
+  let dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.q||keys.arrowleft?1:0), dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.z||keys.arrowup?1:0);
+  if(input.joy){ dx=input.joy.dx; dy=input.joy.dy; }
+  const len=Math.hypot(dx,dy); p.moving=len>.15;
+  if(p.moving){ if(len>1){dx/=len;dy/=len;} p.face=Math.atan2(dy,dx); }
+  const sp=150*p.speed*(1+gearBonus("shoes"))*(b.speed>0?1.35:1);
+  if(p.dashT>0){ p.dashT-=dt; slide(p,Math.cos(p.face)*520*dt,Math.sin(p.face)*520*dt); G.fx.push({k:"ghost",x:p.x,y:p.y,life:.2,max:.2}); }
+  else if(p.moving) slide(p,dx*sp*dt,dy*sp*dt);
+  if(input.atk) attack();
+  // actie (ingedrukt houden)
+  const a=nearbyAction(); G.action=a;
+  if(!input.act) G.latch=false;
+  if(input.act&&a&&!G.latch&&a.kind!=="locked"){
+    if(a.kind==="talk"){ talk(a.who); G.latch=true; }
+    else if((a.kind==="take"||a.kind==="do")&&a.pr.from==="desk"&&a.kind==="take"&&dist(G.nico,M.spots.desk)<T*2){ toast("Hij zit er zelf! Lok hem eerst weg (🦆 of Iris)."); G.latch=true; }
+    else if(a.kind==="do"&&(a.pr.to==="desk"||a.pr.to==="chair")&&dist(G.nico,M.spots.chair)<T*1.5){ toast("Hij zit er zelf! Lok hem eerst weg (🦆 of Iris)."); G.latch=true; }
+    else{
+      const id=a.kind+(a.pr?.n||""); if(G.chanId!==id){G.channel=0;G.chanId=id;}
+      G.channel+=dt/a.time; if(G.channel>=1){ G.channel=0; G.latch=true; complete(a); if(state!=="play") return; }
+    }
+  }else G.channel=Math.max(0,G.channel-dt*1.5);
+  // personen
+  const all=[G.nico,G.boss,...G.npcs];
+  for(const n of all){
+    n.sayT-=dt; n.rage=Math.max(0,(n.rage||0)-dt);
+    const speed=n.nico?72*(G.mod.nico||1)*(1+G.day*.025)*(n.goal==="visit"?1.45:1):n.boss?58*(G.mod.boss||1):52;
+    if(n.path.length){ walk(n,speed,dt); if(!n.path.length) arrive(n); }
+    else{ n.wait-=dt; if(n.wait<=0){ nextGoal(n); if(!n.path.length) arrive(n); } else if(n.nico&&n.goal!=="visit"||n.boss) n.face+=Math.sin(G.time*(n.boss?1.1:.7))*dt*.7; }
+    if(n.sayT<-6&&Math.random()<dt*(n.nico?.12:n.boss?.04:.012)) say(n,pick(n.nico?NICO_IDLE:n.boss?BOSS_IDLE:CHAT),3);
+  }
+  // verdenking
+  const busy=G.channel>0&&a&&(a.kind==="do"||a.kind==="take");
+  let watcher=null, rate=0;
+  for(const n of [G.nico,G.boss]){ n.sees=sees(n); if(n.sees&&(busy||G.carry)){ const r=(busy?.85:.13)*(n.boss?.8:1); if(r>rate){rate=r;watcher=n;} } }
+  if(watcher){ G.sus+=rate*dt*p.stealth*(G.mod.sus||1)*(1+G.day*.04); if(G.sus>=1){ caught(watcher); if(state!=="play") return; } }
+  else G.sus=Math.max(0,G.sus-dt*.22);
+  // monsters
+  G.spawnT-=dt;
+  if(G.spawnT<=0){ G.spawnT=Math.max(6,15-G.day)/(G.mod.foes||1); if(G.foes.length<Math.min(6+G.day,14)) spawnFoe(); }
+  if(b.stun<=0) for(const f of G.foes){
+    f.hit-=dt; f.cool-=dt;
+    const d=dist(f,p), seeing=d<T*(f.f.boss?14:8)&&(f.f.ghost||los(f,p))&&b.camo<=0;
+    if(seeing) f.chase=4; else f.chase=(f.chase||0)-dt;
+    let vx=0,vy=0;
+    if(f.chase>0){
+      if(!f.f.ghost){ f.repath-=dt; if(f.repath<=0){ f.path=findPath(f,p.x,p.y); f.repath=.5+Math.random()*.2; } }
+      const t=(!f.f.ghost&&f.path.length&&d>T*1.2)?f.path[0]:p, dd=dist(f,t)||1;
+      if(dd<5&&f.path.length) f.path.shift();
+      if(!(f.f.shoot&&seeing&&d<T*4.5)){ vx=(t.x-f.x)/dd; vy=(t.y-f.y)/dd; }
+    }else{ f.wt-=dt; if(f.wt<=0){ const an=Math.random()*TAU; f.wx=Math.cos(an)*.4; f.wy=Math.sin(an)*.4; f.wt=1+Math.random()*3; } vx=f.wx; vy=f.wy; }
+    const s=f.f.sp*(1+G.day*.025)*dt;
+    if(f.f.ghost){ f.x=clamp(f.x+vx*s,T*1.5,(W-1.5)*T); f.y=clamp(f.y+vy*s,T*1.5,(H-1.5)*T); }
+    else{ // tegels centreren zodat monsters niet achter hoeken blijven haken
+      slide(f,vx*s,vy*s,f.f.boss?11:9); }
+    if(d<f.f.r+11) damagePlayer(f.dmg);
+    if(f.f.shoot&&seeing&&f.cool<=0&&d<T*(f.f.boss?11:7)){
+      const base=Math.atan2(p.y-f.y,p.x-f.x), n=f.f.boss?7:1;
+      for(let i=0;i<n;i++){ const an=base+(i-(n-1)/2)*.28; G.shots.push({x:f.x,y:f.y,vx:Math.cos(an)*190,vy:Math.sin(an)*190,dmg:f.dmg*.8,life:2.4}); }
+      f.cool=f.f.shoot;
+      if(f.f.boss&&Math.random()<.3&&G.foes.length<16){ G.foes.push({x:f.x,y:f.y,type:"gremlin",f:FOES.gremlin,hp:30,max:30,dmg:7,cool:2,hit:0,path:[],repath:0,wt:0,chase:5}); }
+    }
+    if(state!=="play") return;
+  }
+  for(const s of G.shots){
+    s.x+=s.vx*dt; s.y+=s.vy*dt; s.life-=dt;
+    if(M.opaque[Math.floor(s.y/T)]?.[Math.floor(s.x/T)]) s.life=0;
+    if(s.life<=0) continue;
+    if(s.mine){ for(const f of G.foes) if(f.hp>0&&!s.hit.has(f)&&dist(s,f)<f.f.r+5){ s.hit.add(f); hurt(f,s.dmg); if(s.pierce--<=0){s.life=0;break;} } }
+    else if(dist(s,p)<13){ damagePlayer(s.dmg); s.life=0; if(state!=="play") return; }
+  }
+  G.shots=G.shots.filter(s=>s.life>0); G.foes=G.foes.filter(f=>f.hp>0);
+  for(const d of G.drops){
+    const q=dist(d,p); if(q<T*2.2){ d.x+=(p.x-d.x)/q*Math.min(q,260*dt); d.y+=(p.y-d.y)/q*Math.min(q,260*dt); }
+    if(dist(d,p)<14){ d.got=true; if(d.k==="coin"){G.coins+=d.v;beep(1000,.04);} else if(d.k==="coffee"){p.hp=Math.min(p.max,p.hp+25);float(p.x,p.y-20,"+25 ☕","#7dffb0");} else equip(d.g); }
+  }
+  G.drops=G.drops.filter(d=>!d.got);
+  for(const d of G.ducks) d.life-=dt; G.ducks=G.ducks.filter(d=>d.life>0);
+  if(p.xp>=xpNeed(p.lvl)) levelUp();
+}
+
+/* ---------- Einde dag / spel ---------- */
+function endDay(){
+  const found=G.pranks.filter(p=>p.found).length;
+  const speed=Math.max(0,Math.round((300-G.time)*3)), clean=G.daySus?0:500;
+  const bonus=500+speed+clean; G.score+=bonus; G.coins+=20; beep(660,.15); setTimeout(()=>beep(990,.3),150);
+  const summary=`<p>Dagbonus <b>${bonus}</b> (tempo ${speed}${clean?", nooit betrapt "+clean:""}). Reacties gezien: ${found}/${G.pranks.length}.</p>`;
+  if(G.day===4) return finish(true,summary);
+  shop(summary);
+}
+function shop(summary){
+  state="shop";
+  const p=G.p, items=[["☕ Volle energie",15,()=>p.hp=p.max],["🎫 Extra alibi",35,()=>p.alibi++],["🦆 3 piepeenden",12,()=>p.ducks+=3],["📏 Scherper elastiek (+15% schade)",25,()=>p.dmg*=1.15],["🎁 Mysterieus pakje (uitrusting)",30,()=>equip(rollGear())]];
+  const draw=()=>{
+    modal(`<h2>${DAYS[G.day%5]} overleefd! 🎉</h2>${summary}<p><b>Snoepautomaat</b> · je hebt ${G.coins} munten · energie ${Math.ceil(p.hp)}/${p.max} · ${p.alibi} alibi's</p>
+    <div class="choices">${items.map((it,i)=>`<button data-i="${i}" ${G.coins<it[1]?"disabled":""}><b>${it[0]}</b><small>${it[1]} munten</small></button>`).join("")}</div>
+    <div class="row"><button class="gold" id="nextDay">Naar ${DAYS[(G.day+1)%5].toLowerCase()} ➜</button></div>`,false);
+    $("modal").querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ const it=items[b.dataset.i]; G.coins-=it[1]; it[2](); draw(); });
+    $("nextDay").onclick=()=>{ p.hp=Math.min(p.max,p.hp+p.max*.4); G.day++; startDay(); };
+  };
+  draw();
+}
+function gameOver(reason){ if(state==="over") return; finish(false,`<p>${reason}</p>`); }
+function finish(won,summary){
+  state=won?"won":"over";
+  const entry={n:G.name,s:G.score,d:G.day+1,id:Date.now()};
+  if(G.entry) store.set("phb_board",store.get("phb_board",[]).filter(e=>e.id!==G.entry));
+  G.entry=entry.id;
+  store.set("phb_board",[...store.get("phb_board",[]),entry].sort((a,b)=>b.s-a.s).slice(0,8));
+  const share=`😈 Prank het Bureau (kantoorcode ${G.code}): ${G.name} haalde ${G.score} punten, ${G.pranksTotal} pranks en ${G.kills} monsters${won?", en overleefde de week!":` tot ${DAYS[G.day%5].toLowerCase()}.`}`+(location.protocol.startsWith("http")?" "+location.href:"");
+  modal(`<h2>${won?"🏆 Weekend! Jij bent de Prankmeester":"💀 Game over"}</h2>${summary}
+    ${won?"<p><b>Nicolas:</b> “Goed gespeeld. Maar mijn snor onthoudt alles. Tot maandag.”</p>":""}
+    <p><b>${G.score}</b> punten · ${G.pranksTotal} pranks · ${G.kills} monsters · level ${G.p.lvl}</p>${boardHtml(entry.id)}
+    <input id="shareText" readonly hidden><div class="row">${won?'<button class="gold" id="more">Overuren: week '+(G.week+2)+'</button>':""}<button id="share">📋 Kopieer resultaat</button><button id="menu" class="${won?"":"gold"}">Hoofdmenu</button></div>`,false);
+  $("menu").onclick=menu;
+  if(won) $("more").onclick=()=>{ G.p.hp=G.p.max; G.p.alibi++; G.day++; startDay(); };
+  $("share").onclick=async()=>{ try{ await navigator.clipboard.writeText(share); $("share").textContent="✅ Gekopieerd"; }catch(e){ const i=$("shareText"); i.hidden=false; i.value=share; i.select(); } };
+}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function boardHtml(me){ const b=store.get("phb_board",[]); return b.length?`<p><b>Beste prankers op dit toestel</b></p><table>${b.map((e,i)=>`<tr${e.id===me?' style="color:#ffd23f"':""}><td>${i+1}.</td><td>${esc(e.n)}</td><td>dag ${+e.d}</td><td>${+e.s}</td></tr>`).join("")}</table>`:""; }
+
+/* =====================================================================
+   TEKENEN
+   ===================================================================== */
+function rect(x,y,w,h,c,r=0){ ctx.fillStyle=c; ctx.beginPath(); r&&ctx.roundRect?ctx.roundRect(x,y,w,h,r):ctx.rect(x,y,w,h); ctx.fill(); }
+function circle(x,y,r,c){ ctx.fillStyle=c; ctx.beginPath(); ctx.arc(x,y,r,0,TAU); ctx.fill(); }
+function text(t,x,y,s,c,al="center"){ ctx.font=`bold ${s}px system-ui,sans-serif`; ctx.textAlign=al; ctx.textBaseline="middle"; ctx.fillStyle=c; ctx.fillText(t,x,y); }
+function drawObject(o){
+  const x=o.x*T,y=o.y*T,w=o.w*T,h=o.h*T;
+  const shadow=()=>rect(x+3,y+5,w,h,"#00000030",5);
+  switch(o.type){
+    case "wall": rect(x,y,w,h,"#4a4f66"); rect(x,y,w,Math.min(h,6),"#6a7090");
+      if((o.y===0||o.y===H-1)&&w>200) for(let i=2*T;i<w-2*T;i+=3*T) rect(x+i,y+8,T*2,14,"#9fd8f5",2); break;
+    case "lift": rect(x,y,w,h,"#3a3d47"); rect(x+4,y+3,w/2-5,h-6,"#b9c0cb"); rect(x+w/2+1,y+3,w/2-5,h-6,"#aab2bf"); text("LIFT "+o.n,x+w/2,y+h/2,10,"#22252e"); break;
+    case "desk": { shadow(); rect(x+1,y+3,w-2,h-6,"#d8b98c",4);
+      const front=o.top?y+h-12:y+5; rect(x+w/2-13,front,26,7,"#1d2130",2); rect(x+w/2-11,front+1,22,3,"#6fc3ff");
+      rect(x+w/2-9,o.top?y+7:y+h-13,18,6,"#555b6e",1); circle(x+9,y+h/2,4,"#fff");
+      if(o===M.nicoDesk){ ctx.strokeStyle="#ff7a45"; ctx.lineWidth=3; ctx.strokeRect(x+2,y+4,w-4,h-8); text("〰",x+w-10,y+h/2,14,"#3b2415"); } break; }
+    case "chair": circle(x+16,y+16,10,"#30344a"); circle(x+16,y+16,6,"#464c6b"); break;
+    case "plant": circle(x+18,y+20,13,"#0003"); rect(x+10,y+17,12,12,"#a5603c",3); for(const [a,b] of [[16,10],[8,15],[24,15],[12,5],[21,6]]) circle(x+a,y+b,7,"#3f9b57"); break;
+    case "cupboard": case "supply": shadow(); rect(x,y+3,w,h-6,o.type==="supply"?"#7f8fa6":"#9a8a76",3); for(let i=T;i<w;i+=T) rect(x+i,y+5,2,h-10,"#0004"); if(o.type==="supply") text("VOORRAAD",x+w/2,y+h/2,10,"#fff"); break;
+    case "printer": shadow(); rect(x+4,y+4,w-8,h-6,"#d5d8e2",5); rect(x+12,y+8,w-24,7,"#fff"); circle(x+w-12,y+h-9,3,"#2fbf71"); text("PRINTER",x+w/2,y+h-9,9,"#333"); break;
+    case "board": rect(x,y+3,w,h-6,"#fff",3); ctx.strokeStyle="#d9482b"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x+8,y+22); ctx.lineTo(x+30,y+12); ctx.lineTo(x+48,y+19); ctx.lineTo(x+82,y+8); ctx.stroke(); break;
+    case "parcel": rect(x+2,y+4,26,24,"#c08a4a",3); rect(x+30,y+8,28,20,"#d4a566",3); rect(x+13,y+4,4,24,"#8a5a28"); break;
+    case "wc": circle(x+16,y+17,10,"#fff"); circle(x+16,y+17,6,"#b9e4ff"); rect(x+7,y+2,18,7,"#eef",2); break;
+    case "sink": rect(x+2,y+4,28,22,"#fff",6); circle(x+16,y+16,6,"#a8d8ee"); break;
+    case "fridge": shadow(); rect(x+2,y+1,28,30,"#eef1f6",4); rect(x+2,y+12,28,2,"#aaa"); rect(x+23,y+16,3,10,"#777"); break;
+    case "counter": case "cabinet": case "kitchensink": rect(x,y+3,w,h-4,"#8d6e55",2); rect(x,y+3,w,8,"#d9d2c5");
+      if(o.type==="cabinet"){ text("KAST",x+w/2,y+22,10,"#fff"); } if(o.type==="kitchensink"){ rect(x+14,y+6,36,18,"#9fb7c4",5); rect(x+30,y+2,4,10,"#667"); } break;
+    case "micro": rect(x+2,y+6,28,22,"#2c2f3a",3); rect(x+5,y+9,17,15,"#6d8"); break;
+    case "coffee": shadow(); rect(x+6,y+1,w-12,h-3,"#33262a",6); rect(x+16,y+5,w-32,9,"#c9ccd6",2); circle(x+w/2,y+22,5,"#fff"); text("☕",x+w/2,y+22,10,"#531"); for(let i=0;i<3;i++) circle(x+w/2+Math.sin(G.time*2+i)*5,y-4-((G.time*14+i*9)%24),2.5,"#ffffff55"); break;
+    case "bartable": shadow(); rect(x,y+4,w,h-8,"#b98a5e",22); circle(x+30,y+h/2,6,"#e0524b"); circle(x+56,y+h/2-6,6,"#f2c94c"); break;
+    case "mtable": shadow(); rect(x,y+3,w,h-6,"#7a5c46",26); rect(x+50,y+22,24,15,"#222",2); text("🦆",x+w-45,y+h/2,18,"#000"); break;
+    case "screen": rect(x,y+8,w,h-12,"#171a26",3); text("VOLGENDE MEETING: NU",x+w/2,y+h/2+2,9,"#7fd"); break;
+    case "sofa": shadow(); rect(x,y+3,w,h-4,"#6c4f8c",10); for(let i=0;i<o.w;i++) rect(x+i*T+4,y+11,24,15,"#8a6bad",6); break;
+    case "lowtable": rect(x+2,y+6,w-4,h-12,"#c9b08a",9); break;
+  }
+}
+function person(n){
+  const {x,y}=n, bob=n.path.length?Math.sin(G.time*14)*1.5:0;
+  circle(x+2,y+7,12,"#0003");
+  ctx.save(); ctx.translate(x,y+bob);
+  if(n.long) rect(-12,-14,24,24,n.hair,10);
+  rect(-10,-1,20,15,n.shirt,6);
+  circle(0,-7,10,"#f0c19b"); ctx.fillStyle=n.hair; ctx.beginPath(); ctx.arc(0,-9,10,Math.PI,TAU); ctx.fill();
+  const lx=Math.cos(n.face)*2, ly=Math.sin(n.face)*1.5;
+  circle(-3.5+lx,-8+ly,1.7,"#1b1d2b"); circle(3.5+lx,-8+ly,1.7,"#1b1d2b");
+  if(n.nico){
+    // de snor en de grote mond
+    const talking=n.sayT>0, open=talking?2+Math.abs(Math.sin(G.time*13))*4:1.2;
+    ctx.fillStyle="#5a1520"; ctx.beginPath(); ctx.ellipse(lx*.5,-1,talking?5.5:4,open,0,0,TAU); ctx.fill();
+    ctx.strokeStyle="#2a170c"; ctx.lineWidth=3.2; ctx.lineCap="round"; ctx.beginPath(); ctx.moveTo(lx*.5,-4); ctx.quadraticCurveTo(-5,-1,-9,-4); ctx.moveTo(lx*.5,-4); ctx.quadraticCurveTo(5,-1,9,-4); ctx.stroke();
+    if(n.rage>0) text("💢",12,-20,14,"#f00");
+  }else rect(-3+lx*.5,-3,6,1.5,"#7a3b32");
+  if(n.boss) text("★",0,7,11,"#ffd23f");
+  ctx.restore();
+  text(n.name,x,y+22,10,n.nico?"#ff9f6b":n.boss?"#d9b3ff":"#fff");
+  if(n.help&&!n.used) { circle(x+12,y-20-Math.sin(G.time*4)*2,7,"#2fbf71"); text("?",x+12,y-20-Math.sin(G.time*4)*2,10,"#fff"); }
+}
+function bubble(n){
+  if(!(n.sayT>0)||!n.say) return;
+  ctx.font="bold 12px system-ui,sans-serif";
+  const words=n.say.split(" "), lines=[""];
+  for(const w of words){ const t=(lines[lines.length-1]+" "+w).trim(); if(ctx.measureText(t).width>190&&lines[lines.length-1]) lines.push(w); else lines[lines.length-1]=t; }
+  const w=Math.max(...lines.map(l=>ctx.measureText(l).width))+16, h=lines.length*15+9;
+  const x=clamp(n.x-w/2,G.cam.x+4,G.cam.x+vw/scale-w-4), y=n.y-28-h;
+  rect(x,y,w,h,n.nico?"#fff3e8":"#fff",8); ctx.fillStyle=n.nico?"#fff3e8":"#fff"; ctx.beginPath(); ctx.moveTo(n.x-5,y+h-1); ctx.lineTo(n.x+5,y+h-1); ctx.lineTo(n.x,y+h+7); ctx.fill();
+  lines.forEach((l,i)=>text(l,x+w/2,y+12+i*15,12,"#1b1d2b"));
+}
+function cone(n,color){
+  const range=T*(n.boss?5.2:6.2)*(G.mod.vision||1)*(n.boss&&G.mod.boss?1.2:1);
+  ctx.fillStyle=color; ctx.beginPath(); ctx.moveTo(n.x,n.y);
+  for(let i=0;i<=24;i++){ const a=n.face-.95+1.9*i/24; let d=0; while(d<range){ if(M.opaque[Math.floor((n.y+Math.sin(a)*(d+8))/T)]?.[Math.floor((n.x+Math.cos(a)*(d+8))/T)]) break; d+=8; } ctx.lineTo(n.x+Math.cos(a)*d,n.y+Math.sin(a)*d); }
+  ctx.closePath(); ctx.fill();
+}
+function float(x,y,t,color){ G.fx.push({k:"text",x,y,t,color,life:1,max:1}); }
+function burst(x,y,color,n){ for(let i=0;i<n;i++){ const a=Math.random()*TAU,v=40+Math.random()*150; G.fx.push({k:"dot",x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,color,life:.55,max:.55}); } }
+function arrow(t,color){
+  const p=G.p, d=dist(p,t);
+  circle(t.x,t.y,15+Math.sin(G.time*6)*4,color+"55");
+  if(d<T*2.5) return;
+  const a=Math.atan2(t.y-p.y,t.x-p.x); ctx.save(); ctx.translate(p.x+Math.cos(a)*34,p.y+Math.sin(a)*34); ctx.rotate(a);
+  ctx.fillStyle=color; ctx.beginPath(); ctx.moveTo(10,0); ctx.lineTo(-5,-7); ctx.lineTo(-5,7); ctx.fill(); ctx.restore();
+}
+
+function draw(dt){
+  ctx.setTransform(devicePixelRatio||1,0,0,devicePixelRatio||1,0,0);
+  rect(0,0,vw,vh,"#11131f");
+  if(!G||!M) return;
+  const p=G.p, sw=vw/scale, sh=vh/scale;
+  G.cam={x:sw>=W*T?(W*T-sw)/2:clamp(p.x-sw/2,0,W*T-sw), y:sh>=H*T?(H*T-sh)/2:clamp(p.y-sh/2,-90,H*T-sh+(document.body.classList.contains("touch")?220/scale:90))};
+  ctx.save(); ctx.scale(scale,scale); ctx.translate(-G.cam.x,-G.cam.y);
+  if(G.shake>0){ G.shake-=dt; ctx.translate(Math.random()*6-3,Math.random()*6-3); }
+  // vloer
+  rect(0,0,W*T,H*T,"#8f96a8");
+  for(let x=0;x<W;x++) for(let y=0;y<H;y++) if((x*7+y*13)%5===0) rect(x*T,y*T,T,T,"#ffffff0d"); else if((x+y)%2) rect(x*T,y*T,T,T,"#0000000a");
+  for(const r of M.rooms){ rect(r.x*T,r.y*T,r.w*T,r.h*T,r.color); if(r.name!=="Open ruimte") for(let i=0;i<=r.w;i++) rect((r.x+i)*T,r.y*T,1,r.h*T,"#0000000f"); text(r.name.toUpperCase(),(r.x+r.w/2)*T,(r.y+r.h/2)*T+(r.name==="Keuken"?44:0),13,"#00000055"); }
+  M.objs.forEach(drawObject);
+  if(state!=="menu"){ cone(G.nico,G.nico.sees&&(G.carry||G.channel>0)?"#ff3b3b55":"#ff8c3b2b"); cone(G.boss,"#b36bff22"); }
+  for(const d of G.ducks) text("🦆",d.x,d.y+Math.sin(G.time*12)*3,20,"#000");
+  for(const d of G.drops){ if(d.k==="coin"){ circle(d.x,d.y,6,"#ffd23f"); circle(d.x,d.y,3,"#c99700"); } else if(d.k==="coffee") text("☕",d.x,d.y,18,"#000"); else { circle(d.x,d.y,13,RARITY[d.g.r][1]); text(GEAR[d.g.slot].icon,d.x,d.y,15,"#000"); } }
+  // actieve locaties
+  if(!G.carry) for(const pr of G.pranks) if(!pr.done){ const s=M.spots[pr.from]; circle(s.x,s.y-24+Math.sin(G.time*5)*3,10,"#ffd23f"); text(pr.item.split(" ")[0],s.x,s.y-24+Math.sin(G.time*5)*3,12,"#000"); }
+  [G.nico,G.boss,...G.npcs].sort((a,b)=>a.y-b.y).forEach(person);
+  for(const f of G.foes){
+    circle(f.x,f.y+f.f.r*.7,f.f.r,"#0003"); ctx.globalAlpha=f.f.ghost?.75:1;
+    circle(f.x,f.y,f.f.r+2,f.hit>0?"#fff":G.buff.stun>0?"#8fd8ff":f.f.boss?"#7a1f3d":"#3a2550");
+    text(f.f.icon,f.x,f.y+1,f.f.r*1.5,"#fff"); ctx.globalAlpha=1;
+    if(f.hp<f.max||f.f.boss){ rect(f.x-f.f.r,f.y-f.f.r-9,f.f.r*2,4,"#000a"); rect(f.x-f.f.r,f.y-f.f.r-9,f.f.r*2*Math.max(0,f.hp/f.max),4,"#ff4d6d"); }
+    if(f.f.boss) text(f.f.n,f.x,f.y-f.f.r-18,12,"#ffd0da");
+  }
+  // speler
+  if(G.buff.camo>0){ ctx.globalAlpha=.55; rect(p.x-14,p.y-17,28,31,"#c08a4a",3); text("📦",p.x,p.y,18,"#000"); }
+  else{
+    ctx.globalAlpha=p.inv>0&&Math.floor(G.time*12)%2?.45:1;
+    circle(p.x+2,p.y+7,12,"#0004"); rect(p.x-10,p.y-1,20,15,"#1d2130",6); circle(p.x,p.y-7,10,"#e9b38c"); rect(p.x-11,p.y-19,22,9,"#222639",6);
+    const lx=Math.cos(p.face)*3, ly=Math.sin(p.face)*2; rect(p.x-8+lx,p.y-10+ly,16,5,"#111",2); circle(p.x-3+lx,p.y-8+ly,1.5,"#7ff"); circle(p.x+3+lx,p.y-8+ly,1.5,"#7ff");
+  }
+  ctx.globalAlpha=1;
+  if(G.buff.shield>0){ ctx.strokeStyle="#7fd1ff"; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(p.x,p.y-2,19,0,TAU); ctx.stroke(); }
+  text("JIJ",p.x,p.y+23,10,"#7dffb0");
+  if(G.carry) text(G.carry.item.split(" ")[0],p.x+16,p.y-14,17,"#000");
+  if(G.channel>0){ rect(p.x-22,p.y-34,44,7,"#000a",3); rect(p.x-21,p.y-33,42*G.channel,5,"#ffd23f",2); }
+  for(const s of G.shots) s.mine?circle(s.x,s.y,4,"#ffe066"):(circle(s.x,s.y,6,"#fff"),circle(s.x,s.y,3,"#ff4d6d"));
+  if(state==="play") for(const f of G.fx){ f.life-=dt; if(f.k==="dot"){f.x+=f.vx*dt;f.y+=f.vy*dt;} }
+  G.fx=G.fx.filter(f=>f.life>0);
+  for(const f of G.fx){ const a=Math.max(0,f.life/f.max); ctx.globalAlpha=a;
+    if(f.k==="text") text(f.t,f.x,f.y-(1-a)*24,13,f.color);
+    else if(f.k==="dot") circle(f.x,f.y,2+a*2,f.color);
+    else if(f.k==="ghost") circle(f.x,f.y,11,"#7dffb066");
+    else { ctx.strokeStyle="#fff"; ctx.lineWidth=7*a+1; ctx.beginPath(); ctx.arc(p.x,p.y,34,f.a-1.2+(1-a),f.a+.2+(1-a)); ctx.stroke(); }
+    ctx.globalAlpha=1; }
+  [G.nico,G.boss,...G.npcs].forEach(bubble);
+  if(state==="play"){
+    const t=target(); if(t) arrow(t,t.kind==="exit"?"#7dffb0":"#ffd23f");
+    else{ const open=G.pranks.filter(x=>!x.done).map(x=>M.spots[x.from]).sort((a,b)=>dist(p,a)-dist(p,b))[0]; if(open) arrow(open,"#ffd23f"); }
+    if(G.buff.radar>0) arrow(G.nico,"#ff5d3b");
+  }
+  ctx.restore();
+  if(G.mod.dark){ const sx=(p.x-G.cam.x)*scale, sy=(p.y-G.cam.y)*scale, g=ctx.createRadialGradient(sx,sy,90*scale,sx,sy,420*scale); g.addColorStop(0,"#0000"); g.addColorStop(1,"#000b"); ctx.fillStyle=g; ctx.fillRect(0,0,vw,vh); }
+  if(state!=="menu") minimap();
+  if(input.joy){ const j=input.joy; circle(j.ox,j.oy,46,"#ffffff25"); circle(j.ox+j.dx*34,j.oy+j.dy*34,20,"#ffffff77"); }
+}
+function minimap(){
+  const touch=document.body.classList.contains("touch"), s=touch||vw<700?2.4:4, w=W*s, h=H*s;
+  const x=touch?8:vw-w-10, y=touch?212:vh-h-10;
+  ctx.globalAlpha=.88; rect(x-3,y-3,w+6,h+6,"#10122a",6); rect(x,y,w,h,"#757d96");
+  for(const r of M.rooms) rect(x+r.x*s,y+r.y*s,r.w*s,r.h*s,r.color);
+  for(const o of M.objs) if(["wall","desk","lift"].includes(o.type)) rect(x+o.x*s,y+o.y*s,o.w*s,o.h*s,o===M.nicoDesk?"#ff7a45":o.type==="lift"?"#fff":"#2c3050");
+  const dot=(e,c,r)=>circle(x+e.x/T*s,y+e.y/T*s,r,c);
+  G.foes.forEach(f=>dot(f,"#ff4d6d",f.f.boss?4:1.8)); G.npcs.forEach(n=>dot(n,n.used?"#ddd":"#2fbf71",1.8));
+  dot(G.boss,"#b36bff",3); dot(G.nico,"#ff5d1f",G.buff.radar>0?4+Math.sin(G.time*8):3.2); dot(G.p,"#00ffd0",3.2);
+  ctx.globalAlpha=1;
+}
+
+/* =====================================================================
+   INTERFACE
+   ===================================================================== */
+function hud(){
+  if(!G) return; const p=G.p;
+  const bar=(v,c)=>`<div class="bar"><div style="width:${clamp(v*100,0,100)}%;background:${c}"></div></div>`;
+  const buffs=Object.entries({speed:"👟",radar:"📡",camo:"📦",stun:"❄️",shield:"🛡️"}).filter(([k])=>G.buff[k]>0).map(([k,i])=>i+Math.ceil(G.buff[k])).join(" ");
+  const html=`<b>${DAYS[G.day%5]}</b> · ⭐ ${G.score}
+  <div>❤️ Energie ${Math.ceil(p.hp)}/${p.max}</div>${bar(p.hp/p.max,"#ef476f")}
+  <div>⬆️ Level ${p.lvl}</div>${bar(p.xp/xpNeed(p.lvl),"#59b8ff")}
+  <div>👀 Verdenking</div>${bar(G.sus,G.sus>.6?"#ff3b3b":"#ffd23f")}
+  <div>🎫 ${p.alibi} · 🦆 ${p.ducks} · 🪙 ${G.coins}</div><div>${Object.values(p.gear).map(g=>`<span style="color:${RARITY[g.r][1]}">${GEAR[g.slot].icon}+${g.power}</span>`).join(" ")} ${buffs}</div>`;
+  if($("hud").innerHTML!==html) $("hud").innerHTML=html;
+  const a=state==="play"?G.action:null;
+  const pr=a?(a.kind==="locked"?a.label:`<b>${document.body.classList.contains("touch")?"✋":"[E]"}</b> ${a.time?"Houd ingedrukt: ":""}${a.label}`):"";
+  if($("prompt").innerHTML!==pr) $("prompt").innerHTML=pr;
+}
+function renderGoals(){
+  if(!G) return; const cur=current();
+  $("goals").innerHTML=`<b>📋 Prankplanning</b><ul>${G.pranks.map(p=>`<li class="${p.done?"done":p===G.carry?"now":""}">${p.done?(p.found?"😂":"✅"):"⬜"} ${p.n}${p.done?"":`<small>${G.carry===p?"➜ naar "+PLACE[p.to]:p.item+" bij "+PLACE[p.from]}</small>`}</li>`).join("")}</ul>${G.bossAlive?"📠 Versla de Kopieermachine 3000":G.pranks.every(p=>p.done)?"🛗 <b>Ga naar een lift!</b>":""}`;
+}
+function toast(t){
+  const d=document.createElement("div"); d.className="toast"; d.textContent=t; $("log").append(d);
+  while($("log").children.length>2) $("log").firstChild.remove(); setTimeout(()=>d.remove(),4200);
+}
+function releaseInput(){ for(const k in keys) keys[k]=false; input.act=input.atk=false; input.joy=null; input.mouse=null; }
+function modal(html,focus=true){
+  releaseInput(); $("modal").innerHTML=html; $("overlay").hidden=false; $("prompt").innerHTML="";
+  // even wachten met focus, zodat een ingedrukte spatiebalk niet meteen een keuze maakt
+  if(focus) $("modal").querySelector("input,button")?.focus();
+  else{ const bs=[...$("modal").querySelectorAll("button:not(:disabled)")]; bs.forEach(b=>b.disabled=true); setTimeout(()=>bs.forEach(b=>b.disabled=false),450); }
+}
+function closeModal(){ $("overlay").hidden=true; document.activeElement?.blur(); releaseInput(); state="play"; $("hud").hidden=$("goals").hidden=$("topbtn").hidden=false; }
+function menu(){
+  state="menu"; R=rng(Date.now()|0); M=makeOffice(); previewState();
+  $("hud").hidden=$("goals").hidden=$("topbtn").hidden=true;
+  const today=new Date(), week="W"+today.getFullYear()+"-"+Math.ceil(((today-new Date(today.getFullYear(),0,1))/864e5+1)/7);
+  modal(`<h1>😈 Prank het Bureau</h1><p>Nicolas heeft een snor, een grote mond en op alles een antwoord. Tijd om hem eens sprakeloos te krijgen. (Dat is nog nooit gelukt.)</p>
+  <ul><li><b>Pranks:</b> haal een voorwerp, breng het naar de juiste plek en houd <b>E</b> ingedrukt.</li><li><b>Sluipen:</b> blijf uit het oranje zicht van Nicolas en het paarse van Goele. Lok hem weg met een piepeend.</li><li><b>Vechten:</b> kantoormonsters versla je voor ervaring, munten en uitrusting.</li><li><b>Collega's</b> met een groen <b>?</b> helpen je elk één keer per dag.</li></ul>
+  <p>⌨️ <b>WASD / ZQSD / pijlen</b> lopen · <b>spatie</b> of <b>klik</b> aanvallen · <b>E</b> actie · <b>F</b> eend · <b>Shift</b> sprint · <b>P</b> pauze</p>
+  <form id="form"><label>Jouw codenaam<input id="name" maxlength="18" placeholder="bv. Agent Post-it"></label>
+  <label>Kantoorcode (zelfde code = zelfde indeling en pranks voor iedereen)<input id="code" maxlength="16" value="${week}"></label>
+  <div class="row"><button class="gold">Start de week</button><button type="button" id="random">🎲 Willekeurig kantoor</button></div></form>${boardHtml()}`);
+  $("name").value=store.get("phb_name","");
+  $("random").onclick=()=>{ $("code").value=Math.random().toString(36).slice(2,8).toUpperCase(); };
+  $("form").onsubmit=e=>{ e.preventDefault(); const n=$("name").value.trim()||"Agent Anoniem"; store.set("phb_name",n); newRun(n,$("code").value.trim().toUpperCase()||week); if(n.toLowerCase().includes("nicolas")) toast("🤨 Nicolas die zichzelf prankt. Eindelijk een waardige tegenstander."); };
+}
+function previewState(){ G={time:0,p:{x:W*T/2,y:H*T/2,face:0,inv:0},mod:MODS[0],buff:{},npcs:[],foes:[],drops:[],ducks:[],shots:[],fx:[],pranks:[],preview:true};
+  const mk=i=>{const s=M.seats[i];return {...(i?(i===1?BOSS:PEOPLE[i-2]):NICO),nico:!i,boss:i===1,used:true,x:(s.chair.x+.5)*T,y:(s.chair.y+.5)*T,face:1.5,path:[],sayT:0}};
+  G.nico=mk(0); G.boss=mk(1); G.npcs=PEOPLE.map((_,i)=>mk(i+2)); M.nicoDesk=M.seats[0].desk; }
+function pause(){
+  if(state!=="play") return; state="pause";
+  modal(`<h2>⏸ Koffiepauze</h2><p>Kantoorcode: <b>${esc(G.code)}</b></p><div class="row"><button class="gold" id="resume">Verder</button><button id="quit">Stoppen</button></div>`);
+  $("resume").onclick=closeModal; $("quit").onclick=menu;
+}
+
+/* ---------- Invoer ---------- */
+const code=e=>e.key.length===1?e.key.toLowerCase():e.key.toLowerCase();
+addEventListener("keydown",e=>{
+  if(state!=="play") { if(state==="pause"&&(e.key==="Escape"||code(e)==="p")&&!e.repeat) closeModal(); return; }
+  const k=code(e); if(k===" "||k.startsWith("arrow")) e.preventDefault();
+  keys[k]=true;
+  if(k===" "){ input.atk=true; input.mouse=null; }
+  if(k==="e") input.act=true;
+  if(e.repeat) return;
+  if(k==="f") throwDuck(); if(k==="shift") dash(); if(k==="p"||k==="escape") pause();
+});
+addEventListener("keyup",e=>{ const k=code(e); keys[k]=false; if(k===" ") input.atk=false; if(k==="e") input.act=false; });
+let joyId=null;
+cv.addEventListener("pointerdown",e=>{
+  if(state!=="play") return;
+  if(e.pointerType==="mouse"){ if(e.button===0){ input.atk=true; input.mouse={x:e.clientX,y:e.clientY}; } }
+  else{ document.body.classList.add("touch"); if(joyId===null){ joyId=e.pointerId; input.joy={ox:e.clientX,oy:e.clientY,dx:0,dy:0}; } }
+});
+addEventListener("pointermove",e=>{
+  if(e.pointerId===joyId&&input.joy){ const j=input.joy; let dx=(e.clientX-j.ox)/40, dy=(e.clientY-j.oy)/40; const l=Math.hypot(dx,dy); if(l>1){dx/=l;dy/=l;} j.dx=dx; j.dy=dy; }
+  else if(e.pointerType==="mouse"&&input.mouse) input.mouse={x:e.clientX,y:e.clientY};
+});
+const lift=e=>{ if(e.pointerId===joyId){ joyId=null; input.joy=null; } if(e.pointerType==="mouse"){ input.atk=!!keys[" "]; input.mouse=null; } };
+addEventListener("pointerup",lift); addEventListener("pointercancel",lift);
+cv.addEventListener("contextmenu",e=>e.preventDefault());
+document.querySelectorAll("#touch button").forEach(b=>{
+  const k=b.dataset.k;
+  b.addEventListener("pointerdown",e=>{ e.preventDefault(); if(state!=="play") return; if(k==="act") input.act=true; if(k==="atk"){input.atk=true;input.mouse=null;} if(k==="duck") throwDuck(); if(k==="dash") dash(); });
+  for(const ev of ["pointerup","pointercancel","pointerleave"]) b.addEventListener(ev,()=>{ if(k==="act") input.act=false; if(k==="atk") input.atk=false; });
+  b.addEventListener("contextmenu",e=>e.preventDefault());
+});
+$("bPause").onclick=e=>{ e.currentTarget.blur(); pause(); };
+$("bMute").onclick=e=>{ muted=!muted; e.currentTarget.textContent=muted?"🔇":"🔊"; e.currentTarget.blur(); };
+addEventListener("blur",()=>{ releaseInput(); });
+document.addEventListener("visibilitychange",()=>{ if(document.hidden) pause(); });
+function beep(f,len){
+  if(muted) return;
+  try{ audio=audio||new (window.AudioContext||window.webkitAudioContext)(); const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
+    o.type="triangle"; o.frequency.value=f; g.gain.setValueAtTime(.07,t); g.gain.exponentialRampToValueAtTime(.001,t+len); o.connect(g).connect(audio.destination); o.start(t); o.stop(t+len); }catch(e){}
+}
+function resize(){
+  const d=devicePixelRatio||1; vw=innerWidth; vh=innerHeight; cv.width=vw*d; cv.height=vh*d; cv.style.width=vw+"px"; cv.style.height=vh+"px";
+  scale=clamp(Math.min(vw/760,vh/520),.8,1.8);
+}
+function frame(now){
+  const dt=Math.min((now-last)/1000,.05); last=now;
+  if(state==="play") update(dt); else if(G?.preview) G.time+=dt;
+  if(G&&!G.preview) hud();
+  draw(dt); requestAnimationFrame(frame);
+}
+addEventListener("resize",resize);
+if(matchMedia("(pointer:coarse)").matches) document.body.classList.add("touch");
+resize(); menu(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
